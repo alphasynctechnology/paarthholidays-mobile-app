@@ -151,6 +151,23 @@ class ApiService {
     }
   }
 
+  bool _isStatusOk(dynamic status) {
+    return status == true ||
+        status == 1 ||
+        status == '1' ||
+        status == 'true';
+  }
+
+  Map<String, dynamic>? _tryDecodeJsonMap(String body) {
+    if (body.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
   /// Sends an OTP to the given mobile number for sign-in.
   ///
   /// Sends a POST request to the /otp-signin endpoint.
@@ -162,30 +179,38 @@ class ApiService {
       final response = await _post(
         url,
         headers: _defaultHeaders(),
-        body: jsonEncode({'mobile_number': mobileNumber}),
+        body: jsonEncode({'mobile_number': mobileNumber.trim()}),
+        timeout: const Duration(seconds: 20),
         timeoutMessage:
             'Connection timeout. Please check your internet connection.',
       );
 
-      if (response.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        if (data['status'] == true &&
-            data['data'] != null &&
-            data['data']['token'] != null) {
-          return data['data']['token'];
-        } else {
-          throw Exception(data['message'] ?? 'Failed to send OTP');
+      final data = _tryDecodeJsonMap(response.body);
+      if (response.statusCode == 200 && data != null) {
+        final payload = data['data'] ?? data['resultData'] ?? data['resultdata'];
+        if (_isStatusOk(data['status']) &&
+            payload is Map &&
+            payload['token'] != null &&
+            payload['token'].toString().isNotEmpty) {
+          return payload['token'].toString();
         }
-      } else {
-        throw Exception('Server returned status code: ${response.statusCode}');
+        throw Exception(
+          data['message']?.toString() ?? 'Failed to send OTP',
+        );
       }
+
+      if (data != null && data['message'] != null) {
+        throw Exception(data['message'].toString());
+      }
+      throw Exception('Server returned status code: ${response.statusCode}');
     } catch (e) {
-      if (e.toString().contains('SocketException')) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      if (msg.contains('SocketException') || msg.contains('HandshakeException')) {
         throw Exception(
           'Unable to connect to server. Please check your internet connection.',
         );
       }
-      throw Exception('Failed to send OTP: $e');
+      throw Exception(msg);
     }
   }
 
@@ -826,29 +851,42 @@ class ApiService {
         url,
         headers: _defaultHeaders(),
         body: jsonEncode({'token': token, 'otp': otp}),
+        timeout: const Duration(seconds: 20),
         timeoutMessage:
             'Connection timeout. Please check your internet connection.',
       );
 
-      final Map<String, dynamic> data = jsonDecode(response.body);
-      if (response.statusCode == 200 &&
-          data['status'] == true &&
-          data['data'] is Map &&
-          data['data']['auth_token'] != null) {
-        return {
-          'auth_token': data['data']['auth_token'].toString(),
-          'is_profile_completed': data['data']['is_profile_completed'],
-        };
+      final data = _tryDecodeJsonMap(response.body);
+      if (response.statusCode == 200 && data != null) {
+        final payload = data['data'] ?? data['resultData'] ?? data['resultdata'];
+        if (_isStatusOk(data['status']) &&
+            payload is Map &&
+            payload['auth_token'] != null &&
+            payload['auth_token'].toString().isNotEmpty) {
+          return {
+            'auth_token': payload['auth_token'].toString(),
+            'is_profile_completed': payload['is_profile_completed'],
+          };
+        }
+        throw Exception(
+          data['message']?.toString() ?? 'Failed to validate OTP',
+        );
       }
 
-      throw Exception(data['message'] ?? 'Failed to validate OTP');
+      if (data != null && data['message'] != null) {
+        throw Exception(data['message'].toString());
+      }
+      throw Exception(
+        'Server returned status code: ${response.statusCode}. Please try again.',
+      );
     } catch (e) {
-      if (e.toString().contains('SocketException')) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      if (msg.contains('SocketException') || msg.contains('HandshakeException')) {
         throw Exception(
           'Unable to connect to server. Please check your internet connection.',
         );
       }
-      throw Exception('Failed to validate OTP: $e');
+      throw Exception(msg);
     }
   }
 

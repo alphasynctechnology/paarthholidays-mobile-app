@@ -1,11 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../home/home_screen.dart';
+
 import '../../../services/api_service.dart';
 import '../../../services/storage_service.dart';
-import 'dart:async';
-
+import '../../home/home_screen.dart';
 import 'add_profile_details_screen.dart';
 
 class LoginController extends GetxController {
@@ -19,6 +20,9 @@ class LoginController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxBool isOtpSent = false.obs;
   final RxInt resendSecondsLeft = 0.obs;
+  final RxString errorMessage = ''.obs;
+  final RxString infoMessage = ''.obs;
+
   Timer? _resendTimer;
   String? _otpToken;
 
@@ -35,10 +39,14 @@ class LoginController extends GetxController {
     resendSecondsLeft.value = 120;
     _resendTimer?.cancel();
     _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (isClosed) {
+        timer.cancel();
+        return;
+      }
       if (resendSecondsLeft.value > 0) {
         resendSecondsLeft.value--;
       } else {
-        _resendTimer?.cancel();
+        timer.cancel();
       }
     });
   }
@@ -60,6 +68,41 @@ class LoginController extends GetxController {
     return false;
   }
 
+  void clearMessages() {
+    if (errorMessage.value.isNotEmpty) errorMessage.value = '';
+  }
+
+  void _showFeedback(
+    BuildContext? context,
+    String message, {
+    bool isError = false,
+  }) {
+    if (isError) {
+      errorMessage.value = message;
+      infoMessage.value = '';
+    } else {
+      infoMessage.value = message;
+      errorMessage.value = '';
+    }
+
+    if (context != null && context.mounted) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger != null) {
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(message),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 3),
+              backgroundColor:
+                  isError ? Colors.red.shade700 : Colors.green.shade700,
+            ),
+          );
+      }
+    }
+  }
+
   void clearOtpFields() {
     for (final c in otpControllers) {
       c.clear();
@@ -70,7 +113,7 @@ class LoginController extends GetxController {
   void focusFirstOtpField() {
     FocusManager.instance.primaryFocus?.unfocus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 350), () {
+      Future.delayed(const Duration(milliseconds: 250), () {
         if (isClosed) return;
         if (otpFocusNodes.isNotEmpty) {
           otpFocusNodes.first.requestFocus();
@@ -80,6 +123,8 @@ class LoginController extends GetxController {
   }
 
   void onOtpChanged(int index, String value) {
+    clearMessages();
+
     if (value.length > 1) {
       // iOS SMS autofill / paste can deliver the full code into one field.
       _distributeOtp(value);
@@ -116,87 +161,85 @@ class LoginController extends GetxController {
     }
   }
 
-  Future<void> sendOtp() async {
-    if (mobileController.text.isEmpty) {
-      Get.snackbar(
-        'Error',
-        'Please enter your mobile number',
-        snackPosition: SnackPosition.BOTTOM,
+  Future<void> sendOtp([BuildContext? context]) async {
+    if (isLoading.value) return;
+
+    final mobile = mobileController.text.trim();
+    if (mobile.isEmpty) {
+      _showFeedback(context, 'Please enter your mobile number', isError: true);
+      return;
+    }
+
+    if (mobile.length != 10 || !RegExp(r'^\d{10}$').hasMatch(mobile)) {
+      _showFeedback(
+        context,
+        'Please enter a valid 10-digit mobile number',
+        isError: true,
       );
       return;
     }
 
-    if (mobileController.text.length != 10) {
-      Get.snackbar(
-        'Error',
-        'Please enter a valid 10-digit mobile number',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    errorMessage.value = '';
+    infoMessage.value = '';
 
     try {
       isLoading.value = true;
-      final token = await _apiService.otpSignIn(mobileController.text);
+      final token = await _apiService.otpSignIn(mobile);
+      if (isClosed) return;
+
       _otpToken = token;
       clearOtpFields();
       isOtpSent.value = true;
       _startResendTimer();
       focusFirstOtpField();
-      Get.snackbar(
-        'Success',
-        'OTP sent to your mobile number',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.green[100],
-        colorText: Colors.green[900],
-      );
+      _showFeedback(context, 'OTP sent to your mobile number');
     } catch (e) {
-      isOtpSent.value = false;
-      Get.snackbar(
-        'Error',
-        e.toString().replaceAll('Exception: ', ''),
-        snackPosition: SnackPosition.BOTTOM,
-        duration: const Duration(seconds: 3),
-        backgroundColor: Colors.red[100],
-        colorText: Colors.red[900],
-      );
+      if (!isClosed) {
+        isOtpSent.value = false;
+        _showFeedback(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+          isError: true,
+        );
+      }
     } finally {
-      isLoading.value = false;
+      if (!isClosed) {
+        isLoading.value = false;
+      }
     }
   }
 
-  Future<void> verifyOtp() async {
-    if (mobileController.text.isEmpty) {
-      Get.snackbar(
-        'Error',
-        'Please enter your mobile number',
-        snackPosition: SnackPosition.BOTTOM,
-      );
+  Future<void> verifyOtp([BuildContext? context]) async {
+    if (isLoading.value) return;
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    errorMessage.value = '';
+
+    final mobile = mobileController.text.trim();
+    if (mobile.isEmpty) {
+      _showFeedback(context, 'Please enter your mobile number', isError: true);
       return;
     }
 
-    final otp = otpControllers.map((controller) => controller.text).join('');
+    final otp = otpControllers.map((c) => c.text.trim()).join('');
     if (otp.isEmpty) {
-      Get.snackbar(
-        'Error',
-        'Please enter the OTP',
-        snackPosition: SnackPosition.BOTTOM,
-      );
+      _showFeedback(context, 'Please enter the OTP', isError: true);
       return;
     }
-    if (otp.length != 6) {
-      Get.snackbar(
-        'Error',
+    if (otp.length != 6 || !RegExp(r'^\d{6}$').hasMatch(otp)) {
+      _showFeedback(
+        context,
         'Please enter a valid 6-digit OTP',
-        snackPosition: SnackPosition.BOTTOM,
+        isError: true,
       );
       return;
     }
     if (_otpToken == null || _otpToken!.isEmpty) {
-      Get.snackbar(
-        'Error',
+      _showFeedback(
+        context,
         'OTP token missing. Please request OTP again.',
-        snackPosition: SnackPosition.BOTTOM,
+        isError: true,
       );
       return;
     }
@@ -204,7 +247,9 @@ class LoginController extends GetxController {
     try {
       isLoading.value = true;
       final result = await _apiService.validateOtp(token: _otpToken!, otp: otp);
-      final authToken = result['auth_token']?.toString() ?? '';
+      if (isClosed) return;
+
+      final authToken = result['auth_token']?.toString().trim() ?? '';
       if (authToken.isEmpty) {
         throw Exception('Login failed. Please try again.');
       }
@@ -213,53 +258,60 @@ class LoginController extends GetxController {
       final profileCompleted = _asBool(result['is_profile_completed']);
 
       await storage.saveToken(authToken);
-      await storage.saveMobile(mobileController.text.trim());
+      await storage.saveMobile(mobile);
       await storage.saveLoginMethod('otp');
       await storage.saveIsProfileCompleted(profileCompleted);
 
+      if (isClosed) return;
+      isLoading.value = false;
+
+      if (context != null && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+      }
+      if (Get.isSnackbarOpen) {
+        Get.closeAllSnackbars();
+      }
+
       if (profileCompleted) {
-        if (Get.key.currentState?.canPop() ?? false) {
+        if (context != null &&
+            context.mounted &&
+            Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else if (Get.key.currentState?.canPop() ?? false) {
           Get.back(result: true);
         } else {
           Get.offAll(() => HomeScreen());
         }
-        Get.snackbar(
-          'Success',
-          'Login successful',
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: Colors.green[100],
-          colorText: Colors.green[900],
-        );
       } else {
-        Get.offAll(
-          () => AddProfileDetailsScreen(mobileNumber: mobileController.text),
-        );
+        Get.offAll(() => AddProfileDetailsScreen(mobileNumber: mobile));
       }
     } catch (e) {
-      Get.snackbar(
-        'Error',
-        e.toString().replaceAll('Exception: ', ''),
-        snackPosition: SnackPosition.BOTTOM,
-        duration: const Duration(seconds: 3),
-        backgroundColor: Colors.red[100],
-        colorText: Colors.red[900],
-      );
+      if (!isClosed) {
+        _showFeedback(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+          isError: true,
+        );
+      }
     } finally {
-      isLoading.value = false;
+      if (!isClosed) {
+        isLoading.value = false;
+      }
     }
   }
 
-  void resendOtp() {
-    if (mobileController.text.isEmpty) {
-      Get.snackbar(
-        'Error',
+  void resendOtp([BuildContext? context]) {
+    if (isLoading.value) return;
+    if (mobileController.text.trim().isEmpty) {
+      _showFeedback(
+        context,
         'Please enter your mobile number first',
-        snackPosition: SnackPosition.BOTTOM,
+        isError: true,
       );
       return;
     }
 
-    sendOtp();
+    sendOtp(context);
   }
 
   @override

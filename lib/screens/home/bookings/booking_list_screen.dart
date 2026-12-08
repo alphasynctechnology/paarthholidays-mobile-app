@@ -10,7 +10,7 @@ class BookingListScreen extends GetView<BookingListController> {
 
   @override
   Widget build(BuildContext context) {
-    Get.put(BookingListController()).fetchBookings();
+    Get.put(BookingListController());
 
     return Scaffold(
       backgroundColor: AppColors.kSurfaceColor,
