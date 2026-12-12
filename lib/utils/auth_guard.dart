@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/theme/app_colors.dart';
 import '../controllers/notifications_controller.dart';
 import '../screens/auth/login/login_screen.dart';
+import '../screens/home/home_content_controller.dart';
 import '../services/storage_service.dart';
 
 class AuthGuard {
@@ -41,10 +42,15 @@ class AuthGuard {
 
     if (shouldLogin != true) return false;
 
-    await Get.to(() => LoginScreen());
+    await Get.to(() => const LoginScreen());
     final loggedIn = await isLoggedIn();
-    if (loggedIn && Get.isRegistered<NotificationsController>()) {
-      Get.find<NotificationsController>().fetchNotifications();
+    if (loggedIn) {
+      if (Get.isRegistered<NotificationsController>()) {
+        Get.find<NotificationsController>().fetchNotifications();
+      }
+      if (Get.isRegistered<HomeContentController>()) {
+        Get.find<HomeContentController>().fetchHomeData();
+      }
     }
     return loggedIn;
   }

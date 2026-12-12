@@ -34,32 +34,41 @@ class _AddProfileDetailsScreenState extends State<AddProfileDetailsScreen> {
   }
 
   Future<void> _submit() async {
+    if (_isLoading) return;
     if (_formKey.currentState!.validate()) {
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() { _isLoading = true; });
       try {
-        final message = await _apiService.updateProfile(
+        await _apiService.updateProfile(
           name: _fullNameController.text.trim(),
           gender: _gender,
           email: _emailController.text.trim(),
         );
         if (mounted) {
-          Get.snackbar('Success', message,
-            snackPosition: SnackPosition.BOTTOM,
-            backgroundColor: Colors.green[100],
-            colorText: Colors.green[900],
-          );
           final prefs = await SharedPreferences.getInstance();
           final storageService = StorageService(prefs);
           await storageService.saveIsProfileCompleted(true);
           await storageService.saveMobile(widget.mobileNumber.trim());
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+          if (Get.isSnackbarOpen) {
+            Get.closeAllSnackbars();
+          }
           Get.offAll(() => HomeScreen());
         }
       } catch (e) {
-        Get.snackbar('Error', e.toString().replaceAll('Exception: ', ''),
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: Colors.red[100],
-          colorText: Colors.red[900],
-        );
+        if (mounted) {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          messenger
+            ?..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(e.toString().replaceFirst('Exception: ', '')),
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.red.shade700,
+              ),
+            );
+        }
       } finally {
         if (mounted) setState(() { _isLoading = false; });
       }
@@ -68,10 +77,9 @@ class _AddProfileDetailsScreenState extends State<AddProfileDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       body: Container(
-        height: screenHeight,
         width: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -80,11 +88,21 @@ class _AddProfileDetailsScreenState extends State<AddProfileDetailsScreen> {
             colors: [Color(0xFFFFF8F3), Color(0xFFFFF5F0)],
           ),
         ),
-        child: Center(
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Column(
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 20,
+                      ),
+                      child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   // Logo or illustration
@@ -239,6 +257,10 @@ class _AddProfileDetailsScreenState extends State<AddProfileDetailsScreen> {
           ),
         ),
       ),
+    ),
+    ),
+    ),
+    ),
     );
   }
 }

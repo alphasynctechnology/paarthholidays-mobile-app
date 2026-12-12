@@ -8,7 +8,14 @@ class BookingListController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxString? error = RxString('');
 
+  @override
+  void onInit() {
+    super.onInit();
+    fetchBookings();
+  }
+
   Future<void> fetchBookings() async {
+    if (isLoading.value) return;
     isLoading.value = true;
     error?.value = '';
 
