@@ -6,6 +6,8 @@ import '../../../../widgets/activities_list.dart';
 import '../../../../widgets/hotels_list.dart';
 import '../../../../widgets/members_list.dart';
 import '../../../../widgets/payments_list.dart';
+import '../../../../widgets/special_requests_list.dart';
+import '../../../../widgets/tickets_list.dart';
 import '../../../../widgets/vehicles_list.dart';
 import '../../../../controllers/enquiry_details_controller.dart';
 import 'widgets/booking_detail_components.dart';
@@ -140,6 +142,12 @@ class BookingDetailsScreen extends StatelessWidget {
                     ),
                   if (details.payments.isNotEmpty)
                     PaymentsList(payments: details.payments),
+                  if (details.tickets.isNotEmpty)
+                    TicketsList(tickets: details.tickets),
+                  if (details.specialRequests.isNotEmpty)
+                    SpecialRequestsList(
+                      specialRequests: details.specialRequests,
+                    ),
                 ],
               ),
             ),
