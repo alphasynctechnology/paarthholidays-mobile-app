@@ -13,7 +13,8 @@ class EnquiryDetailsModel {
   final List<Vehicle> vehicle;
   final List<Member> members;
   final List<Payment> payments;
-  final List<dynamic> specialRequests;
+  final List<SpecialRequest> specialRequests;
+  final List<BookingTicket> tickets;
   final PaymentSummary? paymentSummary;
 
   EnquiryDetailsModel({
@@ -30,6 +31,7 @@ class EnquiryDetailsModel {
     required this.members,
     required this.payments,
     required this.specialRequests,
+    this.tickets = const [],
     this.paymentSummary,
   });
 
@@ -57,7 +59,10 @@ class EnquiryDetailsModel {
       vehicle: (json['vehicle'] as List).map((e) => Vehicle.fromJson(e)).toList(),
       members: (json['members'] as List).map((e) => Member.fromJson(e)).toList(),
       payments: (json['payments'] as List).map((e) => Payment.fromJson(e)).toList(),
-      specialRequests: json['special_requests'] ?? [],
+      specialRequests: _parseSpecialRequests(json['special_requests']),
+      tickets: _parseTickets(
+        json['tickets'] ?? json['booking_tickets'] ?? json['ticket'],
+      ),
       paymentSummary: json['payment_summary'] != null
           ? PaymentSummary.fromJson(
               Map<String, dynamic>.from(json['payment_summary']),
@@ -449,5 +454,164 @@ class PaymentSummary {
       razorpayKeyId: json['razorpay_key_id']?.toString() ?? '',
       companyName: json['company_name']?.toString() ?? 'Paarth Holidays',
     );
+  }
+}
+
+List<SpecialRequest> _parseSpecialRequests(dynamic raw) {
+  if (raw is! List) return [];
+  return raw
+      .map((item) => SpecialRequest.fromDynamic(item))
+      .where((item) => item.request.isNotEmpty || item.requestFor.isNotEmpty)
+      .toList();
+}
+
+List<BookingTicket> _parseTickets(dynamic raw) {
+  if (raw is! List) return [];
+  return raw
+      .whereType<Map>()
+      .map((item) => BookingTicket.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+}
+
+class SpecialRequest {
+  final String forDate;
+  final String requestFor;
+  final String request;
+  final String confirmedDraft;
+  final String amount;
+  final String status;
+
+  SpecialRequest({
+    required this.forDate,
+    required this.requestFor,
+    required this.request,
+    this.confirmedDraft = '',
+    this.amount = '',
+    this.status = '',
+  });
+
+  factory SpecialRequest.fromDynamic(dynamic item) {
+    if (item is Map) {
+      final json = Map<String, dynamic>.from(item);
+      return SpecialRequest(
+        forDate: json['for_date']?.toString() ?? '',
+        requestFor: json['request_for']?.toString() ?? '',
+        request: (json['request'] ?? json['title'] ?? json['description'] ?? '')
+            .toString()
+            .trim(),
+        confirmedDraft: json['confirmed_draft']?.toString().trim() ?? '',
+        amount: json['amount']?.toString() ?? '',
+        status: json['status']?.toString() ?? '',
+      );
+    }
+    return SpecialRequest(
+      forDate: '',
+      requestFor: '',
+      request: item?.toString().trim() ?? '',
+    );
+  }
+
+  String get statusLabel {
+    switch (status.trim().toLowerCase()) {
+      case '1':
+      case 'confirmed':
+      case 'approved':
+        return 'Confirmed';
+      case '2':
+      case 'cancelled':
+      case 'rejected':
+        return 'Cancelled';
+      case '0':
+      case 'pending':
+        return 'Pending';
+      default:
+        return status.trim();
+    }
+  }
+}
+
+class BookingTicket {
+  final String sector;
+  final String ticketMode;
+  final String ticketDate;
+  final String boarding;
+  final String ticketClass;
+  final String flightNo;
+  final String ticketBookingId;
+  final String ticketNumber;
+  final String pnr;
+  final String ticketAmount;
+  final List<String> attachments;
+
+  BookingTicket({
+    required this.sector,
+    required this.ticketMode,
+    required this.ticketDate,
+    required this.boarding,
+    required this.ticketClass,
+    required this.flightNo,
+    required this.ticketBookingId,
+    required this.ticketNumber,
+    this.pnr = '',
+    this.ticketAmount = '',
+    this.attachments = const [],
+  });
+
+  factory BookingTicket.fromJson(Map<String, dynamic> json) {
+    final rawAttachments = json['attachments'] ?? json['ticket_attachments'];
+    final List<String> attachmentUrls = [];
+    if (rawAttachments is List) {
+      for (final item in rawAttachments) {
+        if (item is String && item.trim().isNotEmpty) {
+          attachmentUrls.add(item.trim());
+        } else if (item is Map) {
+          final url = (item['url'] ?? item['attachment'] ?? '').toString().trim();
+          if (url.isNotEmpty) attachmentUrls.add(url);
+        }
+      }
+    } else if (json['attachment'] != null &&
+        json['attachment'].toString().trim().isNotEmpty) {
+      attachmentUrls.add(json['attachment'].toString().trim());
+    }
+
+    String pnrValue = (json['pnr'] ?? '').toString().trim();
+    if (pnrValue.isEmpty && json['pnrs'] is List) {
+      final pnrList = (json['pnrs'] as List)
+          .map((e) => e is Map ? (e['pnr'] ?? '').toString().trim() : e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList();
+      pnrValue = pnrList.join(', ');
+    }
+
+    return BookingTicket(
+      sector: json['sector']?.toString().trim() ?? '',
+      ticketMode: (json['ticket_mode_name'] ?? json['ticket_mode'] ?? '').toString().trim(),
+      ticketDate: json['ticket_date']?.toString().trim() ?? '',
+      boarding: json['boarding']?.toString().trim() ?? '',
+      ticketClass: json['ticket_class']?.toString().trim() ?? '',
+      flightNo: json['flight_no']?.toString().trim() ?? '',
+      ticketBookingId: json['ticket_booking_id']?.toString().trim() ?? '',
+      ticketNumber: json['ticket_number']?.toString().trim() ?? '',
+      pnr: pnrValue,
+      ticketAmount: json['ticket_amount']?.toString().trim() ?? '',
+      attachments: attachmentUrls,
+    );
+  }
+
+  String get modeLabel {
+    switch (ticketMode.toLowerCase()) {
+      case '1':
+      case 'train':
+        return 'Train';
+      case '2':
+      case 'flight':
+        return 'Flight';
+      case '3':
+      case 'bus':
+        return 'Bus';
+      default:
+        return ticketMode;
+    }
   }
 } 
